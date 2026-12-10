@@ -18,6 +18,7 @@ add_library(ngramlut_core
     src/table.cpp
     src/placement.cpp
     src/remote.cpp
+    src/row_file.cpp
     src/shared_table.cpp
     src/transport.cpp
     src/lookup_runtime.cpp
@@ -79,6 +80,13 @@ if(NGRAMLUT_BUILD_TESTS)
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
     )
     add_test(NAME ngramlut_remote_tests COMMAND ngramlut_remote_tests)
+
+    add_executable(ngramlut_row_file_tests tests/test_row_file.cpp)
+    target_link_libraries(ngramlut_row_file_tests PRIVATE ngramlut::core)
+    target_compile_options(ngramlut_row_file_tests PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
+    )
+    add_test(NAME ngramlut_row_file_tests COMMAND ngramlut_row_file_tests)
 endif()
 
 if(NGRAMLUT_BUILD_BENCHMARKS)

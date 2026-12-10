@@ -12,6 +12,7 @@ The current release is a working hardware-independent C++20 prototype with:
 - Immutable tables, global-row sharding, tablet placement, and read-replica failover
 - Zero-copy POSIX shared tables on one host, with mapping ownership held by asynchronous handles
 - Runnable TCP shard server and pooled client as a cross-node functional fallback
+- Read-only raw row-file `mmap`, sharing disk-backed weights through the OS page cache
 - Qwen4 N-gram row-ID hashing with a decode-context API
 - Explicit timeout, transport, and shutdown statuses; failures never become zero rows
 
@@ -91,10 +92,11 @@ Each node hosts only its row range using `TableManifest::row_offset`. Clients co
 
 ```bash
 ./build/ngramlut_server --host 0.0.0.0 --port 9100 \
-  --rows 1000000 --row-bytes 256 --row-offset 0 --version demo-v1
+  --rows 1000000 --row-bytes 256 --row-offset 0 --version demo-v1 \
+  --row-file /data/ple-shard-0.bin
 ```
 
-The server currently generates deterministic synthetic rows for protocol and performance testing. It does not load checkpoints yet. See [remote_lookup.cpp](examples/remote_lookup.cpp) for two in-process shards. TCP uses one request/response per row over pooled connections; it is not the planned RDMA data plane. It has no authentication or TLS and is intended for trusted internal networks only.
+`--row-file` is a headerless row-major file whose size must be exactly `rows × row_bytes`; it contains this shard's rows starting at `row-offset`. Without it, the server generates deterministic synthetic rows for protocol and performance testing. Direct safetensors checkpoint loading is not implemented. See [remote_lookup.cpp](examples/remote_lookup.cpp) for two in-process shards. TCP uses one request/response per row over pooled connections; it is not the planned RDMA data plane. It has no authentication or TLS and is intended for trusted internal networks only.
 
 The Qwen4 adapter derives prime table sizes, offsets, and SplitMix multipliers from the model configuration:
 
