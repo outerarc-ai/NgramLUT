@@ -9,7 +9,8 @@ The current release is a working hardware-independent C++20 prototype with:
 - Asynchronous `prefetch → model work → finish`
 - Row deduplication, cross-client single-flight, and LRU caching
 - Decode / MTP / Prefill / Warmup priorities
-- Immutable table validation and tablet-sharded memory transport
+- Immutable table validation, tablet-sharded memory transport, and POSIX shared tables on one host
+- Zero-copy rows from shared mappings, with mapping ownership held by asynchronous handles
 - Qwen4 N-gram row-ID hashing with a decode-context API
 - Explicit timeout, transport, and shutdown statuses; failures never become zero rows
 
@@ -55,6 +56,21 @@ const ngramlut::RowPayload* row = handle.row(position);
 
 See [hello_lookup.cpp](examples/hello_lookup.cpp) for a complete example.
 
+### Share one table across processes on one host
+
+A creator fills a `SharedTableCreator` and calls `publish()`. Other processes open it read-only:
+
+```cpp
+auto table = ngramlut::open_shared_table("ngramlut-qwen4-v1");
+auto catalog = std::make_shared<ngramlut::TableCatalog>();
+catalog->add(table);
+auto transport = std::make_shared<ngramlut::MemoryTransport>(catalog);
+```
+
+Names are single POSIX components, usually backed by `/dev/shm`. Include the model weight version in the name. Duplicate creation is rejected. The creator's normal destructor unlinks the name; existing mappings remain valid, but new processes cannot reopen it. Keep the creator alive or use a separate loader when later processes must open the object. Use `unlink_shared_table(name)` to remove objects left by crashed processes.
+
+See [shared_table.cpp](examples/shared_table.cpp).
+
 The Qwen4 adapter derives prime table sizes, offsets, and SplitMix multipliers from the model configuration:
 
 ```cpp
@@ -88,12 +104,12 @@ target_link_libraries(your_target PRIVATE ngramlut::core)
 
 Not implemented yet:
 
-- RDMA verbs, a cross-node memory pool, and cross-process shared memory
+- RDMA verbs and a cross-node memory pool
 - GPU row cache, CUDA Graph support, and vLLM/SGLang integration
 - Replica failover, leases, placement service, and checkpoint reader
 - Packed-sequence `seq_idx` boundaries; EOS boundaries and contiguous decode context are supported
 
-`MemoryTransport` currently copies row payloads. It is intended for tests and as a reference for future transports.
+`MemoryTransport` returns zero-copy row views for both ordinary vectors and shared mappings. Its interface remains a synchronous single-row read; a future RDMA transport will reuse the cache and prefetch layer. Shared tables are tested on Linux/POSIX; other platforms are unsupported.
 
 ## License
 

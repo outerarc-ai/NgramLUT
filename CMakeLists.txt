@@ -16,6 +16,7 @@ option(NGRAMLUT_BUILD_EXAMPLES "Build NgramLUT examples" ON)
 
 add_library(ngramlut_core
     src/table.cpp
+    src/shared_table.cpp
     src/transport.cpp
     src/lookup_runtime.cpp
     src/qwen4_ngram.cpp
@@ -26,11 +27,18 @@ target_include_directories(ngramlut_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
+target_compile_features(ngramlut_core PUBLIC cxx_std_20)
 target_compile_options(ngramlut_core PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
 )
 find_package(Threads REQUIRED)
 target_link_libraries(ngramlut_core PUBLIC Threads::Threads)
+if(UNIX AND NOT APPLE)
+    find_library(NGRAMLUT_RT_LIBRARY rt)
+    if(NGRAMLUT_RT_LIBRARY)
+        target_link_libraries(ngramlut_core PUBLIC ${NGRAMLUT_RT_LIBRARY})
+    endif()
+endif()
 
 if(NGRAMLUT_BUILD_TESTS)
     enable_testing()
@@ -48,6 +56,13 @@ if(NGRAMLUT_BUILD_TESTS)
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
     )
     add_test(NAME ngramlut_qwen_tests COMMAND ngramlut_qwen_tests)
+
+    add_executable(ngramlut_shared_table_tests tests/test_shared_table.cpp)
+    target_link_libraries(ngramlut_shared_table_tests PRIVATE ngramlut::core)
+    target_compile_options(ngramlut_shared_table_tests PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
+    )
+    add_test(NAME ngramlut_shared_table_tests COMMAND ngramlut_shared_table_tests)
 endif()
 
 if(NGRAMLUT_BUILD_BENCHMARKS)
@@ -61,6 +76,9 @@ endif()
 if(NGRAMLUT_BUILD_EXAMPLES)
     add_executable(ngramlut_hello examples/hello_lookup.cpp)
     target_link_libraries(ngramlut_hello PRIVATE ngramlut::core)
+
+    add_executable(ngramlut_shared_example examples/shared_table.cpp)
+    target_link_libraries(ngramlut_shared_example PRIVATE ngramlut::core)
 endif()
 
 install(TARGETS ngramlut_core

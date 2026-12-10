@@ -9,7 +9,8 @@
 - 多客户端异步预取：`prefetch → 模型计算 → finish`
 - row 去重、并发 single-flight 和 LRU 缓存
 - Decode / MTP / Prefill / Warmup 优先级
-- 不可变表校验与按 tablet 分片的内存传输
+- 不可变表校验、按 tablet 分片的内存传输和同机 POSIX 共享表
+- 共享映射零拷贝行读取，异步 handle 持有映射所有权
 - Qwen4 N-gram row-ID 哈希及 decode 上下文接口
 - 明确的超时、传输错误和关闭状态；失败不会返回零行
 
@@ -54,6 +55,21 @@ const ngramlut::RowPayload* row = handle.row(position);
 
 完整示例见 [hello_lookup.cpp](examples/hello_lookup.cpp)。
 
+### 同机多进程共享一张表
+
+创建者用 `SharedTableCreator` 填充数据并调用 `publish()`；其他进程只需只读打开：
+
+```cpp
+auto table = ngramlut::open_shared_table("ngramlut-qwen4-v1");
+auto catalog = std::make_shared<ngramlut::TableCatalog>();
+catalog->add(table);
+auto transport = std::make_shared<ngramlut::MemoryTransport>(catalog);
+```
+
+共享对象使用单个 POSIX 名称，通常位于 `/dev/shm`。名称应包含模型权重版本；重复创建同名对象会被拒绝。创建者正常析构时会 unlink 名称，已有映射继续有效，但新进程无法再打开。需要供后续进程打开时，请让创建者存活或由独立 loader 管理生命周期。异常退出留下的对象可用 `unlink_shared_table(name)` 清理。
+
+示例见 [shared_table.cpp](examples/shared_table.cpp)。
+
 Qwen4 适配器根据模型配置生成质数表、offset 和 SplitMix 乘数：
 
 ```cpp
@@ -87,12 +103,12 @@ target_link_libraries(your_target PRIVATE ngramlut::core)
 
 尚未实现：
 
-- RDMA verbs、跨节点内存池和跨进程共享内存
+- RDMA verbs 和跨节点内存池
 - GPU row cache、CUDA Graph 和 vLLM/SGLang 适配
 - 副本切换、lease、placement 服务和 checkpoint 读取器
 - packed sequence 的 `seq_idx` 分段；当前 EOS 分段和连续 decode 上下文已覆盖
 
-当前 `MemoryTransport` 会复制行数据，主要用于测试和作为后续传输实现的参考。
+`MemoryTransport` 对普通内存表和共享映射均提供零拷贝行视图；传输接口仍是同步单行读取，后续 RDMA 实现会复用缓存与异步预取层。Linux/POSIX 共享表已测试，其他平台暂不支持。
 
 ## 许可证
 

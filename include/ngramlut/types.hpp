@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,9 +44,19 @@ struct TableManifest {
     std::uint64_t placement_epoch{0};
 };
 
+class RowStorage {
+public:
+    virtual ~RowStorage() = default;
+    [[nodiscard]] virtual std::span<const std::byte> bytes() const = 0;
+};
+
 struct RowPayload {
     RowId row_id{0};
-    std::vector<std::byte> bytes;
+    std::span<const std::byte> row_bytes;
+    std::shared_ptr<const RowStorage> storage;
+
+    [[nodiscard]] std::span<const std::byte> bytes() const { return row_bytes; }
+    [[nodiscard]] std::size_t size() const { return row_bytes.size(); }
 };
 
 struct RowReadResult {
