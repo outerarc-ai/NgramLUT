@@ -9,7 +9,7 @@ The current release is a working hardware-independent C++20 prototype with:
 - Asynchronous `prefetch → model work → finish`
 - Row deduplication, cross-client single-flight, and LRU caching
 - Decode / MTP / Prefill / Warmup priorities
-- Immutable table validation, tablet-sharded memory transport, and POSIX shared tables on one host
+- Immutable table validation, tablet placement, read-replica failover, and POSIX shared tables on one host
 - Zero-copy rows from shared mappings, with mapping ownership held by asynchronous handles
 - Qwen4 N-gram row-ID hashing with a decode-context API
 - Explicit timeout, transport, and shutdown statuses; failures never become zero rows
@@ -70,6 +70,19 @@ auto transport = std::make_shared<ngramlut::MemoryTransport>(catalog);
 Names are single POSIX components, usually backed by `/dev/shm`. Include the model weight version in the name. Duplicate creation is rejected. The creator's normal destructor unlinks the name; existing mappings remain valid, but new processes cannot reopen it. Keep the creator alive or use a separate loader when later processes must open the object. Use `unlink_shared_table(name)` to remove objects left by crashed processes.
 
 See [shared_table.cpp](examples/shared_table.cpp).
+
+### Tablets and replica routing
+
+`Placement` is an immutable snapshot mapping row IDs to fixed ranges and ordered replicas. `PlacementTransport` tries replicas in order after transport failures.
+
+```cpp
+auto placement = std::make_shared<ngramlut::Placement>(
+    "table-v1", row_count, tablet_rows, epoch, tablets);
+auto transport = std::make_shared<ngramlut::PlacementTransport>(
+    placement, node_transports);
+```
+
+`node_transports` is keyed by `node_id`. Background health checks, automatic migration, and a placement control service are not included; the caller publishes new layouts.
 
 The Qwen4 adapter derives prime table sizes, offsets, and SplitMix multipliers from the model configuration:
 

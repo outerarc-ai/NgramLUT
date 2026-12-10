@@ -1,5 +1,6 @@
 #include "ngramlut/transport.hpp"
 
+#include <algorithm>
 #include <thread>
 #include <utility>
 
@@ -39,6 +40,69 @@ RowReadResult MemoryTransport::read(const TableVersion& version, RowId row_id) {
     } catch (const std::out_of_range& error) {
         return {Status::failure(StatusCode::NotFound, error.what()), nullptr};
     }
+}
+
+PlacementTransport::PlacementTransport(
+    std::shared_ptr<const Placement> placement,
+    std::unordered_map<std::string, std::shared_ptr<ITransport>> nodes,
+    PlacementTransportConfig config)
+    : placement_(std::move(placement)),
+      nodes_(std::move(nodes)),
+      config_(config) {
+    if (!placement_) {
+        throw std::invalid_argument("placement must not be null");
+    }
+    for (std::uint64_t tablet = 0; tablet < placement_->tablet_count(); ++tablet) {
+        for (const auto& replica : placement_->tablet(tablet).replicas) {
+            if (!nodes_.contains(replica.node_id) || !nodes_.at(replica.node_id)) {
+                throw std::invalid_argument("missing transport for replica node: " +
+                                            replica.node_id);
+            }
+        }
+    }
+}
+
+RowReadResult PlacementTransport::read(const TableVersion& version, RowId row_id) {
+    if (version != placement_->table_version()) {
+        return {Status::failure(StatusCode::EpochStale,
+                                "table version does not match placement"), nullptr};
+    }
+
+    const TabletPlacement* tablet = nullptr;
+    try {
+        tablet = &placement_->tablet_for_row(row_id);
+    } catch (const std::out_of_range& error) {
+        return {Status::failure(StatusCode::NotFound, error.what()), nullptr};
+    }
+
+    const auto replica_count = tablet->replicas.size();
+    const auto max_attempts = config_.max_attempts == 0
+                                  ? replica_count
+                                  : std::min(config_.max_attempts, replica_count);
+    Status last_status = Status::failure(StatusCode::TransportError, "no replica attempted");
+
+    for (std::size_t i = 0; i < max_attempts; ++i) {
+        const auto& node_id = tablet->replicas[i].node_id;
+        auto node_it = nodes_.find(node_id);
+        if (node_it == nodes_.end() || !node_it->second) {
+            last_status = Status::failure(StatusCode::NotSubmitted,
+                                          "no transport for node " + node_id);
+            continue;
+        }
+
+        auto result = node_it->second->read(version, row_id);
+        if (result.status.ok() && result.row) {
+            return result;
+        }
+        last_status = result.status;
+        if (last_status.code != StatusCode::TransportError &&
+            last_status.code != StatusCode::DeadlineExceeded &&
+            last_status.code != StatusCode::ShuttingDown &&
+            last_status.code != StatusCode::NotFound) {
+            return result;
+        }
+    }
+    return {std::move(last_status), nullptr};
 }
 
 ShardedMemoryTransport::ShardedMemoryTransport(

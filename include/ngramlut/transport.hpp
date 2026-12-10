@@ -1,11 +1,13 @@
 #pragma once
 
+#include "ngramlut/placement.hpp"
 #include "ngramlut/table.hpp"
 #include "ngramlut/types.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace ngramlut {
@@ -33,6 +35,30 @@ private:
     std::atomic<bool> available_{true};
     std::atomic<std::int64_t> delay_us_{0};
     std::atomic<std::uint64_t> read_count_{0};
+};
+
+struct PlacementTransportConfig {
+    // Maximum number of replicas attempted for one row, including the first.
+    // Zero means all replicas in display order.
+    std::size_t max_attempts{0};
+};
+
+class PlacementTransport final : public ITransport {
+public:
+    PlacementTransport(std::shared_ptr<const Placement> placement,
+                       std::unordered_map<std::string, std::shared_ptr<ITransport>> nodes,
+                       PlacementTransportConfig config = {});
+
+    RowReadResult read(const TableVersion& version, RowId row_id) override;
+
+    [[nodiscard]] std::shared_ptr<const Placement> placement() const noexcept {
+        return placement_;
+    }
+
+private:
+    std::shared_ptr<const Placement> placement_;
+    std::unordered_map<std::string, std::shared_ptr<ITransport>> nodes_;
+    PlacementTransportConfig config_;
 };
 
 class ShardedMemoryTransport final : public ITransport {
