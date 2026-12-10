@@ -9,8 +9,9 @@ The current release is a working hardware-independent C++20 prototype with:
 - Asynchronous `prefetch → model work → finish`
 - Row deduplication, cross-client single-flight, and LRU caching
 - Decode / MTP / Prefill / Warmup priorities
-- Immutable table validation, tablet placement, read-replica failover, and POSIX shared tables on one host
-- Zero-copy rows from shared mappings, with mapping ownership held by asynchronous handles
+- Immutable tables, global-row sharding, tablet placement, and read-replica failover
+- Zero-copy POSIX shared tables on one host, with mapping ownership held by asynchronous handles
+- Runnable TCP shard server and pooled client as a cross-node functional fallback
 - Qwen4 N-gram row-ID hashing with a decode-context API
 - Explicit timeout, transport, and shutdown statuses; failures never become zero rows
 
@@ -84,6 +85,17 @@ auto transport = std::make_shared<ngramlut::PlacementTransport>(
 
 `node_transports` is keyed by `node_id`. Background health checks, automatic migration, and a placement control service are not included; the caller publishes new layouts.
 
+### Serve shards across nodes
+
+Each node hosts only its row range using `TableManifest::row_offset`. Clients connect with `TcpRowTransport`; combine them with `PlacementTransport` for replica failover.
+
+```bash
+./build/ngramlut_server --host 0.0.0.0 --port 9100 \
+  --rows 1000000 --row-bytes 256 --row-offset 0 --version demo-v1
+```
+
+The server currently generates deterministic synthetic rows for protocol and performance testing. It does not load checkpoints yet. See [remote_lookup.cpp](examples/remote_lookup.cpp) for two in-process shards. TCP uses one request/response per row over pooled connections; it is not the planned RDMA data plane. It has no authentication or TLS and is intended for trusted internal networks only.
+
 The Qwen4 adapter derives prime table sizes, offsets, and SplitMix multipliers from the model configuration:
 
 ```cpp
@@ -117,12 +129,12 @@ target_link_libraries(your_target PRIVATE ngramlut::core)
 
 Not implemented yet:
 
-- RDMA verbs and a cross-node memory pool
+- RDMA verbs, registered memory, and a one-sided cross-node memory pool
 - GPU row cache, CUDA Graph support, and vLLM/SGLang integration
-- Replica failover, leases, placement service, and checkpoint reader
+- Leases, a placement control service, automatic replica migration, and checkpoint loading
 - Packed-sequence `seq_idx` boundaries; EOS boundaries and contiguous decode context are supported
 
-`MemoryTransport` returns zero-copy row views for both ordinary vectors and shared mappings. Its interface remains a synchronous single-row read; a future RDMA transport will reuse the cache and prefetch layer. Shared tables are tested on Linux/POSIX; other platforms are unsupported.
+`MemoryTransport` returns zero-copy views for vectors and shared mappings; `TcpRowTransport` owns received row bytes. `ITransport` remains a synchronous single-row read dispatched by the upper-layer worker pool. A future RDMA backend will reuse caching, deduplication, and replica routing. POSIX shared memory and TCP have been tested over loopback on Linux; other platforms are unverified.
 
 ## License
 
