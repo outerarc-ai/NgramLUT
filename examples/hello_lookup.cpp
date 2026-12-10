@@ -40,7 +40,7 @@ int main() {
 
     for (std::size_t i = 0; i < handle.size(); ++i) {
         const auto* row = handle.row(i);
-        if (row == nullptr || row->bytes.size() != row_bytes) {
+        if (row == nullptr || row->size() != row_bytes) {
             std::cerr << "missing row at position " << i << '\n';
             return 1;
         }

@@ -18,13 +18,26 @@ std::size_t checked_table_size(const TableManifest& manifest) {
     return static_cast<std::size_t>(manifest.row_count) * manifest.row_bytes;
 }
 
+class VectorStorage final : public RowStorage {
+public:
+    explicit VectorStorage(std::vector<std::byte> data) : data_(std::move(data)) {}
+
+    [[nodiscard]] std::span<const std::byte> bytes() const override { return data_; }
+
+private:
+    std::vector<std::byte> data_;
+};
+
 }  // namespace
 
 Table::Table(TableManifest manifest, std::vector<std::byte> data)
-    : manifest_(std::move(manifest)), data_(std::move(data)) {
+    : Table(manifest, std::make_shared<VectorStorage>(std::move(data))) {}
+
+Table::Table(TableManifest manifest, std::shared_ptr<const RowStorage> storage)
+    : manifest_(std::move(manifest)), storage_(std::move(storage)) {
     const auto expected = checked_table_size(manifest_);
-    if (data_.size() != expected) {
-        throw std::invalid_argument("table data size does not match manifest");
+    if (!storage_ || storage_->bytes().size() != expected) {
+        throw std::invalid_argument("table storage size does not match manifest");
     }
 }
 
@@ -33,7 +46,11 @@ std::span<const std::byte> Table::row(RowId row_id) const {
         throw std::out_of_range("row ID is outside the table");
     }
     const auto offset = static_cast<std::size_t>(row_id) * manifest_.row_bytes;
-    return std::span<const std::byte>(data_.data() + offset, manifest_.row_bytes);
+    return storage_->bytes().subspan(offset, manifest_.row_bytes);
+}
+
+std::size_t Table::size_bytes() const noexcept {
+    return storage_ ? storage_->bytes().size() : 0;
 }
 
 void TableCatalog::add(std::shared_ptr<Table> table) {

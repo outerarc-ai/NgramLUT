@@ -33,7 +33,8 @@ RowReadResult MemoryTransport::read(const TableVersion& version, RowId row_id) {
         const auto bytes = table->row(row_id);
         auto payload = std::make_shared<RowPayload>();
         payload->row_id = row_id;
-        payload->bytes.assign(bytes.begin(), bytes.end());
+        payload->row_bytes = bytes;
+        payload->storage = table->storage();
         return {Status::success(), std::move(payload)};
     } catch (const std::out_of_range& error) {
         return {Status::failure(StatusCode::NotFound, error.what()), nullptr};

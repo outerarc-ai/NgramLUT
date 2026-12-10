@@ -167,7 +167,8 @@ public:
         auto bytes = table->row(row_id);
         auto payload = std::make_shared<RowPayload>();
         payload->row_id = row_id;
-        payload->bytes.assign(bytes.begin(), bytes.end());
+        payload->row_bytes = bytes;
+        payload->storage = table->storage();
         return {Status::success(), payload};
     }
 
@@ -324,7 +325,8 @@ public:
         auto bytes = table->row(row_id);
         auto payload = std::make_shared<RowPayload>();
         payload->row_id = row_id;
-        payload->bytes.assign(bytes.begin(), bytes.end());
+        payload->row_bytes = bytes;
+        payload->storage = table->storage();
         return {Status::success(), payload};
     }
 
