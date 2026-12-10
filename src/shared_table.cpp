@@ -22,7 +22,7 @@ namespace {
 #if defined(__unix__) || defined(__APPLE__)
 
 constexpr std::uint64_t kMagic = 0x4e4752414d4c5554ULL;  // "NGRAMLUT"
-constexpr std::uint32_t kFormatVersion = 1;
+constexpr std::uint32_t kFormatVersion = 2;
 constexpr std::uint64_t kHeaderBytes = 4096;
 constexpr std::uint32_t kStateWriting = 0;
 constexpr std::uint32_t kStateReady = 1;
@@ -35,9 +35,10 @@ struct Header {
     std::uint64_t row_count;
     std::uint64_t tablet_rows;
     std::uint64_t placement_epoch;
+    std::uint64_t row_offset;
     std::uint32_t row_bytes;
     std::uint32_t version_length;
-    char table_version[3984];
+    char table_version[3976];
 };
 
 static_assert(sizeof(Header) <= kHeaderBytes);
@@ -179,6 +180,7 @@ SharedTableCreator SharedTableCreator::create(const SharedTableOptions& options)
         header->row_count = options.manifest.row_count;
         header->tablet_rows = options.manifest.tablet_rows;
         header->placement_epoch = options.manifest.placement_epoch;
+        header->row_offset = options.manifest.row_offset;
         header->row_bytes = options.manifest.row_bytes;
         header->version_length = static_cast<std::uint32_t>(options.manifest.version.size());
         std::memcpy(header->table_version, options.manifest.version.data(),
@@ -254,6 +256,7 @@ std::shared_ptr<Table> SharedTableCreator::table() const noexcept {
             header->row_bytes,
             header->tablet_rows,
             header->placement_epoch,
+            header->row_offset,
         };
         return std::make_shared<Table>(manifest, impl_->storage);
     } catch (...) {
@@ -300,6 +303,7 @@ std::shared_ptr<Table> open_shared_table(const std::string& name) {
         header->row_bytes,
         header->tablet_rows,
         header->placement_epoch,
+        header->row_offset,
     };
     return std::make_shared<Table>(std::move(manifest), std::move(storage));
 }

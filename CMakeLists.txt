@@ -17,6 +17,7 @@ option(NGRAMLUT_BUILD_EXAMPLES "Build NgramLUT examples" ON)
 add_library(ngramlut_core
     src/table.cpp
     src/placement.cpp
+    src/remote.cpp
     src/shared_table.cpp
     src/transport.cpp
     src/lookup_runtime.cpp
@@ -71,6 +72,13 @@ if(NGRAMLUT_BUILD_TESTS)
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
     )
     add_test(NAME ngramlut_placement_tests COMMAND ngramlut_placement_tests)
+
+    add_executable(ngramlut_remote_tests tests/test_remote.cpp)
+    target_link_libraries(ngramlut_remote_tests PRIVATE ngramlut::core)
+    target_compile_options(ngramlut_remote_tests PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
+    )
+    add_test(NAME ngramlut_remote_tests COMMAND ngramlut_remote_tests)
 endif()
 
 if(NGRAMLUT_BUILD_BENCHMARKS)
@@ -87,7 +95,16 @@ if(NGRAMLUT_BUILD_EXAMPLES)
 
     add_executable(ngramlut_shared_example examples/shared_table.cpp)
     target_link_libraries(ngramlut_shared_example PRIVATE ngramlut::core)
+
+    add_executable(ngramlut_remote_example examples/remote_lookup.cpp)
+    target_link_libraries(ngramlut_remote_example PRIVATE ngramlut::core)
 endif()
+
+add_executable(ngramlut_server examples/table_server.cpp)
+target_link_libraries(ngramlut_server PRIVATE ngramlut::core)
+target_compile_options(ngramlut_server PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
+)
 
 install(TARGETS ngramlut_core
     EXPORT ngramlutTargets

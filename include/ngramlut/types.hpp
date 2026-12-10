@@ -38,10 +38,13 @@ struct Status {
 
 struct TableManifest {
     TableVersion version;
+    // Number of rows in this physical table/shard, not the global table size.
     std::uint64_t row_count{0};
     std::uint32_t row_bytes{0};
     std::uint64_t tablet_rows{0};
     std::uint64_t placement_epoch{0};
+    // Global row ID of the first row in this shard. Zero for a complete table.
+    std::uint64_t row_offset{0};
 };
 
 class RowStorage {

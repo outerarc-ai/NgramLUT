@@ -9,8 +9,9 @@
 - 多客户端异步预取：`prefetch → 模型计算 → finish`
 - row 去重、并发 single-flight 和 LRU 缓存
 - Decode / MTP / Prefill / Warmup 优先级
-- 不可变表校验、tablet placement、只读副本故障切换和同机 POSIX 共享表
-- 共享映射零拷贝行读取，异步 handle 持有映射所有权
+- 不可变表校验、按全局 row ID 分片、tablet placement 和副本故障切换
+- 同机 POSIX 共享表零拷贝读取，异步 handle 持有映射所有权
+- 可实际启动的 TCP 分片服务与带连接池的客户端，作为跨节点功能回退
 - Qwen4 N-gram row-ID 哈希及 decode 上下文接口
 - 明确的超时、传输错误和关闭状态；失败不会返回零行
 
@@ -83,6 +84,17 @@ auto transport = std::make_shared<ngramlut::PlacementTransport>(
 
 `node_transports` 以 `node_id` 为键。当前没有后台健康检查、自动迁移或控制面服务；新布局由调用方发布。
 
+### 跨节点分片服务
+
+每个节点通过 `TableManifest::row_offset` 只保存自己的全局行区间。客户端使用 `TcpRowTransport`，并可与 `PlacementTransport` 组合实现副本切换。
+
+```bash
+./build/ngramlut_server --host 0.0.0.0 --port 9100 \
+  --rows 1000000 --row-bytes 256 --row-offset 0 --version demo-v1
+```
+
+当前服务端生成确定性的合成行，用于协议和性能测试，**尚未加载 checkpoint**。两个进程内分片的完整示例见 [remote_lookup.cpp](examples/remote_lookup.cpp)。TCP 路径是连接池上的逐行请求/响应，不是计划中的 RDMA 数据面；目前没有认证和 TLS，只应部署在可信内网。
+
 Qwen4 适配器根据模型配置生成质数表、offset 和 SplitMix 乘数：
 
 ```cpp
@@ -116,12 +128,12 @@ target_link_libraries(your_target PRIVATE ngramlut::core)
 
 尚未实现：
 
-- RDMA verbs 和跨节点内存池
+- RDMA verbs、注册内存和 one-sided 跨节点内存池
 - GPU row cache、CUDA Graph 和 vLLM/SGLang 适配
-- 副本切换、lease、placement 服务和 checkpoint 读取器
+- lease、placement 控制面、自动副本迁移和 checkpoint 读取器
 - packed sequence 的 `seq_idx` 分段；当前 EOS 分段和连续 decode 上下文已覆盖
 
-`MemoryTransport` 对普通内存表和共享映射均提供零拷贝行视图；传输接口仍是同步单行读取，后续 RDMA 实现会复用缓存与异步预取层。Linux/POSIX 共享表已测试，其他平台暂不支持。
+`MemoryTransport` 对普通内存表和共享映射提供零拷贝行视图；`TcpRowTransport` 会接收行数据副本。`ITransport` 仍是同步单行读取，由上层工作线程池实现异步预取，后续 RDMA 后端会复用缓存、去重和副本路由。Linux/POSIX 共享表与 TCP 已在 loopback 测试，其他平台暂未验证。
 
 ## 许可证
 

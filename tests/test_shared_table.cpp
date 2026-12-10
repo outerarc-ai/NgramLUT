@@ -77,6 +77,7 @@ void test_create_open_and_unlink() {
     check(table->manifest().version == "shared-v1", "version survives shared header");
     check(table->manifest().row_count == 32, "row count survives shared header");
     check(table->manifest().placement_epoch == 7, "placement epoch survives shared header");
+    check(table->manifest().row_offset == 0, "default row offset remains zero");
     check(table->row(3).size() == 16, "shared row has configured width");
     check(table->row(3)[0] == std::byte{48}, "shared row points at published bytes");
 
@@ -86,6 +87,19 @@ void test_create_open_and_unlink() {
     check(table->row(4)[0] == std::byte{64}, "existing mapping survives unlink");
     expect_throw([&] { (void)open_shared_table(name); },
                  "unlinked name cannot be opened anew");
+
+    const auto shard_name = unique_name("shard");
+    SharedTableOptions shard_options{
+        shard_name, {"shared-v1", 8, 16, 8, 7, 96}, 0600};
+    auto shard_creator = SharedTableCreator::create(shard_options);
+    shard_creator.publish();
+    auto reopened_shard = open_shared_table(shard_name);
+    check(reopened_shard->manifest().row_offset == 96,
+          "global shard offset survives reopen");
+    check(reopened_shard->contains(96) && reopened_shard->contains(103) &&
+              !reopened_shard->contains(104),
+          "reopened shard resolves only its global row range");
+    shard_creator.unlink();
 }
 
 int child_main(const std::string& name, int child_index) {

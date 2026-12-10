@@ -25,9 +25,9 @@ RowReadResult MemoryTransport::read(const TableVersion& version, RowId row_id) {
         return {Status::failure(StatusCode::TransportError, "memory node unavailable"), nullptr};
     }
 
-    auto table = catalog_->get(version);
+    auto table = catalog_->find_row(version, row_id);
     if (!table) {
-        return {Status::failure(StatusCode::NotFound, "unknown table version"), nullptr};
+        return {Status::failure(StatusCode::NotFound, "row is not hosted by this node"), nullptr};
     }
 
     try {
