@@ -9,7 +9,7 @@
 - 多客户端异步预取：`prefetch → 模型计算 → finish`
 - row 去重、并发 single-flight 和 LRU 缓存
 - Decode / MTP / Prefill / Warmup 优先级
-- 不可变表校验、按 tablet 分片的内存传输和同机 POSIX 共享表
+- 不可变表校验、tablet placement、只读副本故障切换和同机 POSIX 共享表
 - 共享映射零拷贝行读取，异步 handle 持有映射所有权
 - Qwen4 N-gram row-ID 哈希及 decode 上下文接口
 - 明确的超时、传输错误和关闭状态；失败不会返回零行
@@ -69,6 +69,19 @@ auto transport = std::make_shared<ngramlut::MemoryTransport>(catalog);
 共享对象使用单个 POSIX 名称，通常位于 `/dev/shm`。名称应包含模型权重版本；重复创建同名对象会被拒绝。创建者正常析构时会 unlink 名称，已有映射继续有效，但新进程无法再打开。需要供后续进程打开时，请让创建者存活或由独立 loader 管理生命周期。异常退出留下的对象可用 `unlink_shared_table(name)` 清理。
 
 示例见 [shared_table.cpp](examples/shared_table.cpp)。
+
+### Tablet 与副本路由
+
+`Placement` 是不可变快照，将 row ID 映射到固定行区间和有序副本；`PlacementTransport` 在传输失败时按顺序尝试副本。
+
+```cpp
+auto placement = std::make_shared<ngramlut::Placement>(
+    "table-v1", row_count, tablet_rows, epoch, tablets);
+auto transport = std::make_shared<ngramlut::PlacementTransport>(
+    placement, node_transports);
+```
+
+`node_transports` 以 `node_id` 为键。当前没有后台健康检查、自动迁移或控制面服务；新布局由调用方发布。
 
 Qwen4 适配器根据模型配置生成质数表、offset 和 SplitMix 乘数：
 

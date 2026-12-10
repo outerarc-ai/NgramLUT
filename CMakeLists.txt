@@ -16,6 +16,7 @@ option(NGRAMLUT_BUILD_EXAMPLES "Build NgramLUT examples" ON)
 
 add_library(ngramlut_core
     src/table.cpp
+    src/placement.cpp
     src/shared_table.cpp
     src/transport.cpp
     src/lookup_runtime.cpp
@@ -63,6 +64,13 @@ if(NGRAMLUT_BUILD_TESTS)
         $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
     )
     add_test(NAME ngramlut_shared_table_tests COMMAND ngramlut_shared_table_tests)
+
+    add_executable(ngramlut_placement_tests tests/test_placement.cpp)
+    target_link_libraries(ngramlut_placement_tests PRIVATE ngramlut::core)
+    target_compile_options(ngramlut_placement_tests PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
+    )
+    add_test(NAME ngramlut_placement_tests COMMAND ngramlut_placement_tests)
 endif()
 
 if(NGRAMLUT_BUILD_BENCHMARKS)
