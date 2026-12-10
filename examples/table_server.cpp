@@ -1,4 +1,5 @@
 #include "ngramlut/remote.hpp"
+#include "ngramlut/row_file.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -41,8 +42,8 @@ int main(int argc, char** argv) {
     if (argc > 1 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
         std::cout << "Usage: ngramlut_server [--host 127.0.0.1] [--port 9100] "
                      "[--rows 1000000] [--row-bytes 256] [--row-offset 0] "
-                     "[--version demo-v1]\n"
-                     "Serves a deterministic synthetic table; checkpoint loading is not implemented.\n";
+                     "[--version demo-v1] [--row-file path]\n"
+                     "Without --row-file, serves a deterministic synthetic table.\n";
         return 0;
     }
 
@@ -54,15 +55,22 @@ int main(int argc, char** argv) {
             arg_u64(argc, argv, "--row-bytes", 256));
         const auto offset = arg_u64(argc, argv, "--row-offset", 0);
         const auto version = arg_value(argc, argv, "--version", "demo-v1");
+        const auto row_file = arg_value(argc, argv, "--row-file", "");
 
         TableManifest manifest{version, rows, row_bytes, rows, 0, offset};
-        std::vector<std::byte> data(static_cast<std::size_t>(rows) * row_bytes, std::byte{0});
-        for (std::uint64_t row = 0; row < rows; ++row) {
-            data[static_cast<std::size_t>(row) * row_bytes] =
-                static_cast<std::byte>((offset + row) & 0xffU);
+        std::shared_ptr<Table> table;
+        if (!row_file.empty()) {
+            table = open_row_file(row_file, manifest);
+        } else {
+            std::vector<std::byte> data(static_cast<std::size_t>(rows) * row_bytes, std::byte{0});
+            for (std::uint64_t row = 0; row < rows; ++row) {
+                data[static_cast<std::size_t>(row) * row_bytes] =
+                    static_cast<std::byte>((offset + row) & 0xffU);
+            }
+            table = std::make_shared<Table>(manifest, std::move(data));
         }
         auto catalog = std::make_shared<TableCatalog>();
-        catalog->add(std::make_shared<Table>(manifest, std::move(data)));
+        catalog->add(std::move(table));
 
         RemoteTableServer server(catalog, {host, port});
         server.start();

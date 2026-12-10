@@ -12,6 +12,7 @@
 - 不可变表校验、按全局 row ID 分片、tablet placement 和副本故障切换
 - 同机 POSIX 共享表零拷贝读取，异步 handle 持有映射所有权
 - 可实际启动的 TCP 分片服务与带连接池的客户端，作为跨节点功能回退
+- 只读原始行文件 `mmap`，通过 OS 页缓存共享磁盘权重
 - Qwen4 N-gram row-ID 哈希及 decode 上下文接口
 - 明确的超时、传输错误和关闭状态；失败不会返回零行
 
@@ -90,10 +91,11 @@ auto transport = std::make_shared<ngramlut::PlacementTransport>(
 
 ```bash
 ./build/ngramlut_server --host 0.0.0.0 --port 9100 \
-  --rows 1000000 --row-bytes 256 --row-offset 0 --version demo-v1
+  --rows 1000000 --row-bytes 256 --row-offset 0 --version demo-v1 \
+  --row-file /data/ple-shard-0.bin
 ```
 
-当前服务端生成确定性的合成行，用于协议和性能测试，**尚未加载 checkpoint**。两个进程内分片的完整示例见 [remote_lookup.cpp](examples/remote_lookup.cpp)。TCP 路径是连接池上的逐行请求/响应，不是计划中的 RDMA 数据面；目前没有认证和 TLS，只应部署在可信内网。
+`--row-file` 是无 header 的连续行主序文件，大小必须严格等于 `rows × row_bytes`，内容对应当前分片从 `row-offset` 开始的行。省略该参数时生成确定性的合成行，用于协议和性能测试。当前尚未直接读取 safetensors checkpoint。两个进程内分片的完整示例见 [remote_lookup.cpp](examples/remote_lookup.cpp)。TCP 路径是连接池上的逐行请求/响应，不是计划中的 RDMA 数据面；目前没有认证和 TLS，只应部署在可信内网。
 
 Qwen4 适配器根据模型配置生成质数表、offset 和 SplitMix 乘数：
 
