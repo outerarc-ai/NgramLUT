@@ -1,0 +1,83 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace ngramlut {
+
+using RowId = std::uint64_t;
+using TableVersion = std::string;
+
+enum class StatusCode {
+    Ok = 0,
+    InvalidArgument,
+    NotFound,
+    TransportError,
+    DeadlineExceeded,
+    EpochStale,
+    AccessExpired,
+    NotSubmitted,
+    ShuttingDown,
+};
+
+struct Status {
+    StatusCode code{StatusCode::Ok};
+    std::string message;
+
+    static Status success() { return {}; }
+    static Status failure(StatusCode code, std::string message = {}) {
+        return {code, std::move(message)};
+    }
+
+    [[nodiscard]] bool ok() const { return code == StatusCode::Ok; }
+};
+
+struct TableManifest {
+    TableVersion version;
+    std::uint64_t row_count{0};
+    std::uint32_t row_bytes{0};
+    std::uint64_t tablet_rows{0};
+    std::uint64_t placement_epoch{0};
+};
+
+struct RowPayload {
+    RowId row_id{0};
+    std::vector<std::byte> bytes;
+};
+
+struct RowReadResult {
+    Status status;
+    std::shared_ptr<const RowPayload> row;
+};
+
+enum class Priority : int {
+    Decode = 0,
+    Mtp = 1,
+    Prefill = 2,
+    Warmup = 3,
+};
+
+struct PrefetchRequest {
+    TableVersion table_version;
+    std::vector<RowId> row_ids;
+    Priority priority{Priority::Decode};
+};
+
+struct CacheConfig {
+    std::size_t max_rows{4096};
+    std::size_t worker_count{4};
+};
+
+struct LookupStats {
+    std::uint64_t rows_requested{0};
+    std::uint64_t unique_misses{0};
+    std::uint64_t cache_hits{0};
+    std::uint64_t coalesced{0};
+    std::uint64_t transport_reads{0};
+    std::uint64_t transport_errors{0};
+};
+
+}  // namespace ngramlut
